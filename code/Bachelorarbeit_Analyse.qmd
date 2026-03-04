@@ -1,0 +1,303 @@
+# Pakete laden und Daten einlesen
+```{r}
+# Pakete laden
+library(pacman)
+p_load(tidyr)
+p_load(dplyr)
+p_load(zoo)
+p_load(lubridate)
+p_load(ggplot2)
+p_load(scales)
+p_load(fixest)
+p_load(modelsummary)
+p_load(patchwork)
+
+# Daten einlesen
+daten <- read.csv("../daten_eurostat/daten_final.csv")
+
+daten <- daten %>%
+  mutate(
+    TIME_PERIOD = as.Date(as.yearmon(TIME_PERIOD)))
+```
+
+# 1. Daten visualisieren
+```{r}
+# Wert und Gewicht für jeden Monat über alle Länder aggregieren
+imports_total <- daten %>%
+  group_by(partner, TIME_PERIOD) %>%
+  summarise(
+    total_value = sum(VALUE_EUR, na.rm = TRUE),
+    total_quantity = sum(QUANTITY_KG, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(TIME_PERIOD = as.Date(as.yearmon(TIME_PERIOD)))
+
+# nach EU / nicht-EU aggregieren für China
+imports_EU_CH <- daten %>%
+  filter(partner == "CN") %>%
+  group_by(TIME_PERIOD, EU) %>%
+  summarise(total_value = sum(VALUE_EUR, na.rm = TRUE),
+            total_quantity = sum(QUANTITY_KG, na.rm = TRUE),
+            .groups = "drop") %>%
+  mutate(
+    TIME_PERIOD = as.Date(as.yearmon(TIME_PERIOD)),
+    group = ifelse(EU == 1, "EU", "Nicht-EU")
+  )
+
+# Wert für EU und nicht-EU über die Zeit für China
+value_time_EU_CH <- ggplot(imports_EU_CH,
+                        aes(x = TIME_PERIOD, 
+                            y = log(total_value), 
+                            color = group)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = as.Date(as.yearmon("2024-11")),
+             linetype = "dashed", color = "red") +
+  scale_color_manual(values = c("EU" = "steelblue", "Nicht-EU" = "darkorange")) +
+  labs(title = "China - Importwert",
+       x = NULL, y = "log(Importwert)",
+       color = NULL) +
+  scale_x_date(
+  date_breaks = "3 months",
+  date_labels = "%b %y") +
+  theme_minimal()
+
+# Menge für EU und nicht-EU über die Zeit für China
+quantity_time_EU_CH <- ggplot(imports_EU_CH,
+                           aes(x = TIME_PERIOD, 
+                               y = log(total_quantity), 
+                               color = group)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = as.Date(as.yearmon("2024-11")),
+             linetype = "dashed", color = "red") +
+  scale_color_manual(values = c("EU" = "steelblue", "Nicht-EU" = "darkorange")) +
+  labs(title = "China - Importmenge",
+       x = NULL, y = "log(Importmenge)",
+       color = NULL) +
+  scale_x_date(
+  date_breaks = "3 months",
+  date_labels = "%b %y") +
+  theme_minimal()
+
+
+# nach EU / nicht-EU aggregieren für Südkorea
+imports_EU_SK <- daten %>%
+  filter(partner == "KR") %>%
+  group_by(TIME_PERIOD, EU) %>%
+  summarise(total_value = sum(VALUE_EUR, na.rm = TRUE),
+            total_quantity = sum(QUANTITY_KG, na.rm = TRUE),
+            .groups = "drop") %>%
+  mutate(
+    TIME_PERIOD = as.Date(as.yearmon(TIME_PERIOD)),
+    group = ifelse(EU == 1, "EU", "Nicht-EU")
+  )
+
+
+# Wert für EU und nicht-EU über die Zeit für Südkorea
+value_time_EU_SK <- ggplot(imports_EU_SK,
+                        aes(x = TIME_PERIOD, 
+                            y = log(total_value), 
+                            color = group)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = as.Date(as.yearmon("2024-11")),
+             linetype = "dashed", color = "red") +
+  scale_color_manual(values = c("EU" = "steelblue", "Nicht-EU" = "darkorange")) +
+  labs(title = "Südkorea - Importwert",
+       x = NULL, y = "log(Importwert)",
+       color = NULL) +
+  scale_x_date(
+  date_breaks = "3 months",
+  date_labels = "%b %y") +
+  theme_minimal()
+
+
+# Menge für EU und nicht-EU über die Zeit für Südkorea
+quantity_time_EU_SK <- ggplot(imports_EU_SK,
+                           aes(x = TIME_PERIOD, 
+                               y = log(total_quantity), 
+                               color = group)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = as.Date(as.yearmon("2024-11")),
+             linetype = "dashed", color = "red") +
+  scale_color_manual(values = c("EU" = "steelblue", "Nicht-EU" = "darkorange")) +
+  labs(title = "Südkorea - Importmenge",
+       x = NULL, y = "log(Importmenge)",
+       color = NULL) +
+  scale_x_date(
+  date_breaks = "3 months",
+  date_labels = "%b %y") +
+  theme_minimal()
+
+
+# alle Grafiken zusammen formatieren
+fig_2x2 <- (value_time_EU_CH | quantity_time_EU_CH) /
+           (value_time_EU_SK | quantity_time_EU_SK) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
+
+
+# Export für Word
+ggsave("fig_deskriptiv_2x2.png", fig_2x2, width = 12, height = 8, dpi = 300)
+```
+
+
+# 2. Regressionen
+```{r}
+# Regression für China mit Wert
+base_did_value_CH <- feols(log(VALUE_EUR) ~ EU * Post | reporter + TIME_PERIOD,
+                     data = daten %>% filter(partner == "CN"),
+                     vcov = ~ reporter + TIME_PERIOD)
+
+# Ergebnisse
+etable(base_did_value_CH)
+summary(base_did_value_CH)$coeftable
+
+# Interpretation des Koeffizienten
+e <- exp(1)
+e^summary(base_did_value_CH)$coeftable["EU:Post", "Estimate"] - 1 # -66%
+
+# Regression für China mit Menge
+base_did_quant_CH <- feols(log(QUANTITY_KG) ~ EU * Post | reporter + TIME_PERIOD,
+                     data = daten %>% filter(partner == "CN"),
+                     vcov = ~ reporter + TIME_PERIOD)
+
+# Ergebnisse
+etable(base_did_quant_CH)
+summary(base_did_quant_CH)$coeftable
+
+# Interpretation des Koeffizienten
+e <- exp(1)
+e^summary(base_did_quant_CH)$coeftable["EU:Post", "Estimate"] - 1 # -66%
+
+
+
+
+
+# Regression für Südkorea mit Wert
+base_did_value_SK <- feols(log(VALUE_EUR) ~ EU * Post | reporter + TIME_PERIOD,
+                     data = daten %>% filter(partner == "KR"),
+                     vcov = ~ reporter + TIME_PERIOD)
+
+# Ergebnisse
+etable(base_did_value_SK)
+summary(base_did_value_SK)$coeftable
+
+# Interpretation der Koeffizienten, 
+e <- exp(1)
+e^summary(base_did_value_SK)$coeftable["EU:Post", "Estimate"] -1
+
+
+
+# Regression für Südkorea mit Menge
+base_did_quant_SK <- feols(log(QUANTITY_KG) ~ EU * Post | reporter + TIME_PERIOD,
+                     data = daten %>% filter(partner == "KR"),
+                     vcov = ~ reporter + TIME_PERIOD)
+
+# Ergebnisse
+etable(base_did_quant_SK)
+summary(base_did_quant_SK)$coeftable
+
+# Interpretation der Koeffizienten
+e <- exp(1)
+e^summary(base_did_quant_SK)$coeftable["EU:Post", "Estimate"] -1
+
+
+
+
+
+# Regression für China und Südkorea mit Wert
+base_ddd_value_CH_SK <- feols(log(VALUE_EUR) ~ EU * Post * China | 
+                        reporter + TIME_PERIOD + partner,
+                        data = daten,
+                        vcov = ~ reporter + TIME_PERIOD)
+
+# Ergebnisse
+etable(base_ddd_value_CH_SK)
+summary(base_ddd_value_CH_SK)$coeftable
+
+# Interpretation der Koeffizienten
+e <- exp(1)
+e^summary(base_ddd_value_CH_SK)$coeftable["EU:Post:China", "Estimate"] -1 # -77%
+
+
+# Regression für China und Südkorea mit Menge
+base_ddd_quant_CH_SK <- feols(log(QUANTITY_KG) ~ EU * Post * China | 
+                        reporter + TIME_PERIOD + partner,
+                        data = daten,
+                        vcov = ~ reporter + TIME_PERIOD)
+
+# Ergebnisse
+etable(base_ddd_quant_CH_SK)
+summary(base_ddd_quant_CH_SK)$coeftable
+
+# Interpretation der Koeffizienten
+e <- exp(1)
+e^summary(base_ddd_quant_CH_SK)$coeftable["EU:Post:China", "Estimate"] -1 # -77%
+```
+
+3. Event Study um Parallel Trends Assumtion zu überprüfen
+```{r}
+# Daten filtern
+daten_parallel_trends <- daten %>%
+  filter(partner == "CN") %>%
+  mutate(
+    tp = as.yearmon(TIME_PERIOD),
+    t0 = as.yearmon("2024-11"),
+    rel_time = as.integer(round((tp - t0) * 12)),  # Monate relativ zu Nov 2024
+    treated_unit = as.integer(EU == 1)             # behandelte Gruppe = EU-Länder
+  )
+
+# Event Study Regression
+ES_Value_CH <- feols(
+  log(VALUE_EUR) ~ i(rel_time, treated_unit, ref = -1) | reporter + TIME_PERIOD,
+  data = daten_parallel_trends,
+  vcov = ~ reporter + TIME_PERIOD)
+
+# Ergebnisse
+etable(ES_Value_CH)
+
+# Plot Parallel Trends Assumption
+fig_ES <- iplot(ES_Value_CH)
+fig_ES_help  <- fig_ES$prms
+
+fig_ES_Export <- ggplot(fig_ES_help, aes(x = x, y = estimate)) +
+  geom_hline(yintercept = 0) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "red") +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.2) +
+  geom_point(size = 2) +
+  labs(x = NULL,
+       y = "Geschätzter Effekt und 95%-Konfidenzintervall",
+       title = NULL) +
+  scale_x_continuous(breaks = seq(-20, 12, by = 2)) +
+  annotate("text",
+         x = 0,
+         y = 1.5,                 
+         label = "Zolleinführung Nov 2024",
+         angle = 90,              
+         vjust = -0.5,
+         color = "red",
+         size = 5) +
+  theme_minimal()
+
+# Exportieren für Word
+ggsave("fig_Event_Study.png", fig_ES_Export, width = 10, height = 6, dpi = 300)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,130 @@
+# Pakete
+```{r}
+# pakete laden
+library(pacman)
+p_load(tidyr)
+p_load(dplyr)
+p_load(zoo)
+p_load(lubridate)
+```
+
+
+# 1. Chinesische Daten von April 23 bis November 25 vorbereiten
+
+## 1. Schritt: Daten der EU-Länder einlesen und passend formatieren
+```{r}
+# EU Daten einlesen
+datenEU_CH <- read.csv("../daten_eurostat/Apr23_Nov25_EU16_CH.csv")
+
+# unnötige Spalten rausschmeissen
+datenEU_CH <- datenEU_CH[ , c("reporter", "partner", "indicators", "TIME_PERIOD", "OBS_VALUE")]
+
+# Wert und Gewicht als eigene Spalten formatieren
+datenEU_CH_fertig <- datenEU_CH %>%
+  pivot_wider(
+    names_from = indicators,      # die Kategorien aus indicators
+    values_from = OBS_VALUE       # die Werte, die verteilt werden
+  )
+
+# Spalte für EU hinzufügen
+datenEU_CH_fertig$EU <- 1
+```
+
+## 2. Schritt: Daten der nicht EU-Länder einlesen und passend formatieren
+```{r}
+# nicht EU Daten einlesen
+datenNONEU_CH <- read.csv("../daten_eurostat/Apr23_Nov25_nonEU7_CH.csv")
+
+# unnötige Spalten rausschmeissen
+datenNONEU_CH <- datenNONEU_CH[ , c("reporter", "partner", "indicators", "TIME_PERIOD", "OBS_VALUE")]
+
+# Wert und Gewicht als eigene Spalten formatieren
+datenNONEU_CH_fertig <- datenNONEU_CH %>%
+  pivot_wider(
+    names_from = indicators,      # die Kategorien aus indicators
+    values_from = OBS_VALUE       # die Werte, die verteilt werden
+  )
+
+# Spalte für EU hinzufügen
+datenNONEU_CH_fertig$EU <- 0
+```
+
+# 2. Südkoreanische Daten von April 23 bis November 25 vorbereiten
+
+## 1. Schritt: Daten der EU-Länder einlesen und passend formatieren
+```{r}
+# EU Daten einlesen
+datenEU_SK <- read.csv("../daten_eurostat/Apr23_Nov25_EU13_SK.csv")
+
+# unnötige Spalten rausschmeissen
+datenEU_SK <- datenEU_SK[ , c("reporter", "partner", "indicators", "TIME_PERIOD", "OBS_VALUE")]
+
+# Wert und Gewicht als eigene Spalten formatieren
+datenEU_SK_fertig <- datenEU_SK %>%
+  pivot_wider(
+    names_from = indicators,      # die Kategorien aus indicators
+    values_from = OBS_VALUE       # die Werte, die verteilt werden
+  )
+
+# Spalte für EU hinzufügen
+datenEU_SK_fertig$EU <- 1
+```
+
+## 2. Schritt: Daten der nicht EU-Länder einlesen und passend formatieren
+```{r}
+# nicht EU Daten einlesen
+datenNONEU_SK <- read.csv("../daten_eurostat/Apr23_Nov25_nonEU4_SK.csv")
+
+# unnötige Spalten rausschmeissen
+datenNONEU_SK <- datenNONEU_SK[ , c("reporter", "partner", "indicators", "TIME_PERIOD", "OBS_VALUE")]
+
+# Wert und Gewicht als eigene Spalten formatieren
+datenNONEU_SK_fertig <- datenNONEU_SK %>%
+  pivot_wider(
+    names_from = indicators,      # die Kategorien aus indicators
+    values_from = OBS_VALUE       # die Werte, die verteilt werden
+  )
+
+# Spalte für EU hinzufügen
+datenNONEU_SK_fertig$EU <- 0
+```
+
+
+# 3. Alles in einen Datensatz zusammenfügen
+```{r}
+# alles zusammenfügen für China
+daten_all_CH <- bind_rows(datenEU_CH_fertig, datenNONEU_CH_fertig)
+
+# alles zusammenfügen für Südkorea
+daten_all_SK <- bind_rows(datenEU_SK_fertig, datenNONEU_SK_fertig)
+
+# beide Länder zusammenfügen
+daten_all <- bind_rows(daten_all_CH, daten_all_SK)
+
+# binäre Variable "Post" hinzufügen für Treatmentzeitpunkt
+daten_all <- daten_all %>%
+  mutate(Post = if_else(TIME_PERIOD >= "2024-11", 1L, 0L))
+
+# binäre Variable "China" hinzufügen, kennzeichnet ob Partner = China ist
+daten_all <- daten_all %>%
+  mutate(China = as.numeric(partner == "CN"))
+
+# passend sortieren
+daten_all <- daten_all %>%
+  arrange(partner, reporter, TIME_PERIOD)
+
+# als ein datensatz exportieren
+write.csv(daten_all, file = "../daten_eurostat/daten_final.csv", row.names = FALSE)
+```
+
+
+
+
+
+
+
+
+
+
+
+
